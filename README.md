@@ -32,7 +32,7 @@ Po aktualizacji gry albo „Sprawdź spójność plików” w Steamie uruchom in
 Instalator wpisuje polski tekst do skryptu fabuły (Ink, `resources.assets`) i do napisów interfejsu
 (`level1`, `level2`, `sharedassets2.assets`). Plik `tlumaczenie/latka.json` zawiera wyłącznie polski tekst;
 w miejsce oryginału każdy wpis ma skrót SHA-1 zastępowanego napisu — to nim instalator sprawdza wersję gry.
-Kod instalatora: [instalator](https://github.com/spolszczenia-gier/instalator) (wspólny dla wszystkich spolszczeń).
+Instalator ma własny kod w `src/Instalator` (budowanie: `python build/zbuduj_paczke.py --wersja <wersja>`, wymaga .NET SDK 8+).
 
 ## Prawa
 

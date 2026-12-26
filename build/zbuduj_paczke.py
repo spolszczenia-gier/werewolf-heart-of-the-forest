@@ -1,8 +1,8 @@
-"""Buduje paczke: python build/zbuduj_paczke.py --wersja 0.9.0-beta --exe <LocalizationTool.exe> --tpk <classdata.tpk>
+"""Buduje paczke: python build/zbuduj_paczke.py --wersja 0.9.0-beta
 
-LocalizationTool.exe i classdata.tpk pochodza z repozytorium "instalator" (jego wydania albo wlasnej kompilacji).
+Kompiluje wlasny instalator z src/Instalator (wymaga .NET SDK 8+) i sklada ZIP w dist/.
 """
-import argparse, datetime, hashlib, shutil, zipfile
+import argparse, datetime, hashlib, shutil, subprocess, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -12,10 +12,15 @@ FOLDER = "Spolszczenie Heart of the Forest"
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wersja", required=True)
-    ap.add_argument("--exe", required=True, type=Path)
-    ap.add_argument("--tpk", required=True, type=Path)
     a = ap.parse_args()
     dist = REPO / "dist"
+    exe_dir = dist / "_exe"
+    shutil.rmtree(exe_dir, ignore_errors=True)
+    subprocess.run(["dotnet", "publish", str(REPO / "src/Instalator/Instalator.csproj"), "-c", "Release", "-r", "win-x64",
+                    "--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
+                    "-p:DebugType=None", "-o", str(exe_dir), "-v", "q", "--nologo"], check=True)
+    a.exe = exe_dir / "Instalator.exe"
+    a.tpk = REPO / "lib/classdata.tpk"
     pkg = dist / FOLDER
     if pkg.exists():
         shutil.rmtree(pkg)
@@ -35,6 +40,7 @@ def main():
             zf.writestr(arc + "/", "") if p.is_dir() else zf.write(p, arc)
     h = hashlib.sha256(z.read_bytes()).hexdigest()
     (dist / "SHA256SUMS.txt").write_text(f"{h}  {z.name}\n", encoding="utf-8")
+    shutil.rmtree(exe_dir, ignore_errors=True)
     print(z.name, f"{z.stat().st_size/1048576:.1f} MB", h)
 
 

@@ -1,7 +1,7 @@
 ﻿LICENCJE KOMPONENTÓW ZAWARTYCH W PACZCE
 
 Tekst tłumaczenia: CC BY-NC-SA 4.0.
-Instalator: licencja MIT - https://github.com/spolszczenia-gier/instalator
+Instalator: licencja MIT - https://github.com/spolszczenia-gier/werewolf-heart-of-the-forest
 AssetsTools.NET i classdata.tpk (nesrak1, UABEA) - MIT
 Mono.Cecil (Jb Evain) - MIT
 .NET Runtime (Microsoft) - MIT, wbudowany w plik instalatora.
