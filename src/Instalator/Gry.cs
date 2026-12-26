@@ -17,6 +17,7 @@ static class Gry
             @"Heart of the Forest_Data\level2",
             @"Heart of the Forest_Data\sharedassets2.assets",
             @"Heart of the Forest_Data\Managed\Assembly-CSharp.dll",
+            @"Heart of the Forest_Data\sharedassets0.assets",
         },
         Array.Empty<string>())
     {

@@ -1,5 +1,14 @@
 # Historia zmian
 
+## 0.9.2-beta
+
+- Poprawki po pierwszym teście w grze.
+- Napisy zapisane w kodzie gry po polsku: „Kontynuuj”, data na pasku („20 cze”), pory dnia, czas przy wyborach
+  („+2 godz.”), przyciski karty postaci i dziennika, wybór zapisu, opcje jakości i czcionki, przycisk nowej opowieści.
+- Polskie litery w ozdobnych krojach menu, paska i nagłówków: instalator składa ą ć ę ń ś ź ż z liter i akcentów
+  obecnych w czcionce i powiększa jej atlas. Paczka nie zawiera plików czcionek.
+- Pory dnia na pasku po polsku, węższy napis „Zdrowie”, „Koniec” zamiast „Wyjdź” w menu.
+
 ## 0.9.1-beta
 
 - Własny instalator spolszczenia (kod w `src/Instalator`), niezależny od innych gier.

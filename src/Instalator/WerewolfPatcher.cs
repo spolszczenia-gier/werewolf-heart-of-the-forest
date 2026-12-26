@@ -52,21 +52,30 @@ static class WerewolfPatcher
         var ink = latka["ink"]!.AsArray();
         var ui = latka["ui"]!.AsArray();
         var dll = latka["dll"]?.AsObject();
-        var steps = dll == null ? 2 : 3;
+        var fonty = latka["czcionki"]?.AsObject();
+        var steps = 2 + (dll == null ? 0 : 1) + (fonty == null ? 0 : 1);
+        var step = 0;
 
         // Kod najpierw: sprawdza tylko jeden plik, a niezgodna wersja gry wychodzi zanim cokolwiek sie zmieni.
         if (dll != null)
         {
-            Console.WriteLine($"[1/{steps}] Napisy w kodzie gry: {dll["zmiany"]!.AsArray().Count}...");
+            Console.WriteLine($"[{++step}/{steps}] Napisy w kodzie gry: {dll["zmiany"]!.AsArray().Count}...");
             var rd = PatchDll(data, dll);
             if (rd != 0) return rd;
         }
 
-        Console.WriteLine($"[{steps - 1}/{steps}] Dialogi (Ink): {ink.Count} kwestii...");
+        if (fonty != null)
+        {
+            Console.WriteLine($"[{++step}/{steps}] Polskie litery w krojach ozdobnych: {fonty["kroje"]!.AsArray().Count}...");
+            var rf = PatchFonts(data, managed, fonty);
+            if (rf != 0) return rf;
+        }
+
+        Console.WriteLine($"[{++step}/{steps}] Dialogi (Ink): {ink.Count} kwestii...");
         var r = PatchInk(data, managed, ink);
         if (r != 0) return r;
 
-        Console.WriteLine($"[{steps}/{steps}] Interfejs: {ui.Count} napisow...");
+        Console.WriteLine($"[{++step}/{steps}] Interfejs: {ui.Count} napisow...");
         r = PatchUi(data, managed, ui);
         if (r != 0) return r;
 
@@ -236,6 +245,102 @@ static class WerewolfPatcher
         File.Move(tmp, path, true);
         Console.WriteLine($"  {spec["plik"]}: {spec["zmiany"]!.AsArray().Count} napisow");
         return 0;
+    }
+
+    // Kroje TextMeshPro bez polskich liter: glify zlozone w TTF (TtfPolish) + wiekszy atlas, zeby
+    // gra miala gdzie dorysowac nowe litery (atlas dynamiczny 1024x1024 jest pelny).
+    static int PatchFonts(string data, string managed, JsonObject spec)
+    {
+        var path = Path.Combine(data, spec["plik"]!.GetValue<string>());
+        if (!File.Exists(path)) return Mismatch($"brak pliku {spec["plik"]}");
+        int size = spec["atlas"]!.GetValue<int>();
+        var manager = CreateManager(managed);
+        try
+        {
+            var inst = manager.LoadAssetsFile(path, true);
+            var fields = new Dictionary<long, AssetTypeValueField>();
+            AssetTypeValueField? Get(long id)
+            {
+                if (fields.TryGetValue(id, out var f)) return f;
+                var info = inst.file.GetAssetInfo(id);
+                if (info == null) return null;
+                return fields[id] = manager.GetBaseField(inst, info);
+            }
+
+            foreach (var k in spec["kroje"]!.AsArray())
+            {
+                var nazwa = k!["nazwa"]!.GetValue<string>();
+                var font = Get(k["font"]!.GetValue<long>());
+                var fa = Get(k["font_asset"]!.GetValue<long>());
+                var tex = Get(k["atlas"]!.GetValue<long>());
+                var mat = Get(k["material"]!.GetValue<long>());
+                if (font == null || fa == null || tex == null || mat == null) return Mismatch($"{nazwa}: brak obiektu");
+                if (font["m_Name"].AsString != nazwa || fa["m_Name"].AsString != nazwa + " SDF")
+                    return Mismatch($"{nazwa}: inna nazwa kroju");
+
+                var fontData = font["m_FontData"]["Array"];
+                var bytes = ReadBytes(fontData);
+                if (Convert.ToHexString(SHA1.HashData(bytes)).ToLowerInvariant() != k["sha1"]!.GetValue<string>())
+                    return Mismatch($"{nazwa}: inny plik kroju");
+                var nowy = TtfPolish.Dodaj(bytes, out var dodane);
+                if (nowy == null) return Mismatch($"{nazwa}: nie udalo sie zlozyc liter");
+                WriteBytes(fontData, nowy);
+
+                int old = fa["m_AtlasWidth"].AsInt;
+                if (old != fa["m_AtlasHeight"].AsInt || old >= size) return Mismatch($"{nazwa}: nieoczekiwany rozmiar atlasu {old}");
+                if (tex["m_TextureFormat"].AsInt != 1 || tex["m_Width"].AsInt != old || tex["m_StreamData"]["size"].AsUInt != 0)
+                    return Mismatch($"{nazwa}: nieoczekiwany format atlasu");
+                var img = ReadBytes(tex["image data"]);
+                if (img.Length != old * old) return Mismatch($"{nazwa}: nieoczekiwany rozmiar danych atlasu");
+                var big = new byte[size * size];
+                for (int y = 0; y < old; y++) Buffer.BlockCopy(img, y * old, big, y * size, old);
+                WriteBytes(tex["image data"], big);
+                tex["m_Width"].AsInt = size;
+                tex["m_Height"].AsInt = size;
+                tex["m_CompleteImageSize"].AsInt = size * size;
+
+                fa["m_AtlasWidth"].AsInt = size;
+                fa["m_AtlasHeight"].AsInt = size;
+                var free = fa["m_FreeGlyphRects"]["Array"];
+                foreach (var (x, y, w, h) in new[] { (old, 0, size - old, size), (0, old, old, size - old) })
+                {
+                    var r = ValueBuilder.DefaultValueFieldFromArrayTemplate(free);
+                    r["m_X"].AsInt = x; r["m_Y"].AsInt = y; r["m_Width"].AsInt = w; r["m_Height"].AsInt = h;
+                    free.Children.Add(r);
+                }
+
+                foreach (var p in mat["m_SavedProperties"]["m_Floats"]["Array"].Children)
+                    if (p["first"].AsString is "_TextureWidth" or "_TextureHeight") p["second"].AsFloat = size;
+
+                Console.WriteLine($"  {nazwa}: +{dodane}, atlas {old} -> {size}");
+            }
+
+            var replacers = fields.Select(kv => (AssetsReplacer)new AssetsReplacerFromMemory(inst.file, inst.file.GetAssetInfo(kv.Key), kv.Value)).ToList();
+            WriteAssets(manager, inst.file, replacers, path);
+        }
+        finally { manager.UnloadAll(true); }
+        return 0;
+    }
+
+    // Tablica bajtow: albo pole TypelessData (ByteArray), albo vector<char> z elementami-polami.
+    static byte[] ReadBytes(AssetTypeValueField f)
+    {
+        if (f.Value?.ValueType == AssetValueType.ByteArray) return f.AsByteArray;
+        return f.Children.Select(c => unchecked((byte)c.AsInt)).ToArray();
+    }
+
+    static void WriteBytes(AssetTypeValueField f, byte[] data)
+    {
+        if (f.Value?.ValueType == AssetValueType.ByteArray) { f.AsByteArray = data; return; }
+        var children = new List<AssetTypeValueField>(data.Length);
+        foreach (var b in data)
+        {
+            var e = ValueBuilder.DefaultValueFieldFromArrayTemplate(f);
+            if (e.Value!.ValueType == AssetValueType.Int8) e.AsSByte = unchecked((sbyte)b); else e.AsByte = b;
+            children.Add(e);
+        }
+        f.Children = children;
+        f.AsArray = new AssetTypeArrayInfo(data.Length);
     }
 
     // Metody typu najwyzszego poziomu "typ" (z zagniezdzonymi, np. iteratory "<Nazwa>d__N.MoveNext").
