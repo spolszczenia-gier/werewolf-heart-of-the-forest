@@ -7,6 +7,8 @@
 //   Ink  : TextAsset "wod01" i "wod01-credits" w resources.assets - JSON skryptu Ink,
 //          podmiana napisow pod wskazanymi sciezkami.
 //   UI   : pola tekstowe MonoBehaviour (TextMeshPro) w level1, level2, sharedassets2.assets.
+//   Kod  : napisy zapisane w Managed/Assembly-CSharp.dll (Mono.Cecil): literaly ldstr w podanych
+//          metodach oraz string.Replace przed zapisem pol z tekstem pobieranym z serwera.
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -14,6 +16,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+using Mono.Cecil.Rocks;
 
 static class WerewolfPatcher
 {
@@ -46,12 +51,22 @@ static class WerewolfPatcher
         var latka = JsonNode.Parse(File.ReadAllText(latkaPath))!.AsObject();
         var ink = latka["ink"]!.AsArray();
         var ui = latka["ui"]!.AsArray();
+        var dll = latka["dll"]?.AsObject();
+        var steps = dll == null ? 2 : 3;
 
-        Console.WriteLine($"[1/2] Dialogi (Ink): {ink.Count} kwestii...");
+        // Kod najpierw: sprawdza tylko jeden plik, a niezgodna wersja gry wychodzi zanim cokolwiek sie zmieni.
+        if (dll != null)
+        {
+            Console.WriteLine($"[1/{steps}] Napisy w kodzie gry: {dll["zmiany"]!.AsArray().Count}...");
+            var rd = PatchDll(data, dll);
+            if (rd != 0) return rd;
+        }
+
+        Console.WriteLine($"[{steps - 1}/{steps}] Dialogi (Ink): {ink.Count} kwestii...");
         var r = PatchInk(data, managed, ink);
         if (r != 0) return r;
 
-        Console.WriteLine($"[2/2] Interfejs: {ui.Count} napisow...");
+        Console.WriteLine($"[{steps}/{steps}] Interfejs: {ui.Count} napisow...");
         r = PatchUi(data, managed, ui);
         if (r != 0) return r;
 
@@ -147,6 +162,88 @@ static class WerewolfPatcher
             finally { manager.UnloadAll(true); }
         }
         return 0;
+    }
+
+    static int PatchDll(string data, JsonObject spec)
+    {
+        var path = Path.Combine(data, spec["plik"]!.GetValue<string>().Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path)) return Mismatch($"brak pliku {spec["plik"]}");
+        var fileSha1 = Convert.ToHexString(SHA1.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        if (fileSha1 != spec["sha1_pliku"]!.GetValue<string>())
+            return Mismatch($"inna wersja pliku {spec["plik"]}");
+
+        var resolver = new DefaultAssemblyResolver();
+        resolver.AddSearchDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        using (var module = ModuleDefinition.ReadModule(path, new ReaderParameters { InMemory = true, AssemblyResolver = resolver }))
+        {
+            foreach (var z in spec["zmiany"]!.AsArray())
+            {
+                var typ = z!["typ"]!.GetValue<string>();
+                var metoda = z["metoda"]!.GetValue<string>();
+                var sha = z["sha1"]!.GetValue<string>();
+                var hits = Methods(module, typ, metoda)
+                    .SelectMany(m => m.Body.Instructions)
+                    .Where(i => i.OpCode == OpCodes.Ldstr && Sha1((string)i.Operand) == sha).ToList();
+                if (hits.Count != z["ile"]!.GetValue<int>())
+                    return Mismatch($"{typ}.{metoda}: {hits.Count} wystapien napisu zamiast {z["ile"]}");
+                foreach (var i in hits) i.Operand = z["tekst"]!.GetValue<string>();
+            }
+
+            var str = module.TypeSystem.String;
+            var replace = new MethodReference("Replace", str, str) { HasThis = true };
+            replace.Parameters.Add(new ParameterDefinition(str));
+            replace.Parameters.Add(new ParameterDefinition(str));
+            foreach (var w in spec["wstawki"]?.AsArray() ?? new JsonArray())
+            {
+                var typ = w!["typ"]!.GetValue<string>();
+                var metoda = w["metoda"]!.GetValue<string>();
+                var pole = w["pole"]!.GetValue<string>();
+                var pairs = w["zamiany"]!.AsArray().Select(p => (p![0]!.GetValue<string>(), p[1]!.GetValue<string>())).ToList();
+                var done = 0;
+                foreach (var m in Methods(module, typ, metoda))
+                {
+                    var targets = m.Body.Instructions.Where(i => i.OpCode == OpCodes.Stfld && ((FieldReference)i.Operand).Name == pole).ToList();
+                    if (targets.Count == 0) continue;
+                    m.Body.SimplifyMacros();
+                    var il = m.Body.GetILProcessor();
+                    foreach (var t in targets)
+                    {
+                        // Skoki do zapisu pola maja trafic na poczatek wstawki: pierwsza instrukcja
+                        // wstawki zajmuje miejsce stfld, a stfld idzie na koniec.
+                        var field = (FieldReference)t.Operand;
+                        var seq = new List<Instruction>();
+                        foreach (var (a, b) in pairs)
+                        {
+                            seq.Add(il.Create(OpCodes.Ldstr, a));
+                            seq.Add(il.Create(OpCodes.Ldstr, b));
+                            seq.Add(il.Create(OpCodes.Callvirt, replace));
+                        }
+                        seq.Add(il.Create(OpCodes.Stfld, field));
+                        t.OpCode = seq[0].OpCode;
+                        t.Operand = seq[0].Operand;
+                        var prev = t;
+                        foreach (var ins in seq.Skip(1)) { il.InsertAfter(prev, ins); prev = ins; }
+                        done++;
+                    }
+                    m.Body.OptimizeMacros();
+                }
+                if (done != 1) return Mismatch($"{typ}.{metoda}: {done} zapisow pola {pole} zamiast 1");
+            }
+            module.Write(tmp);
+        }
+        if (!File.Exists(path + ".bak")) File.Copy(path, path + ".bak");
+        File.Move(tmp, path, true);
+        Console.WriteLine($"  {spec["plik"]}: {spec["zmiany"]!.AsArray().Count} napisow");
+        return 0;
+    }
+
+    // Metody typu najwyzszego poziomu "typ" (z zagniezdzonymi, np. iteratory "<Nazwa>d__N.MoveNext").
+    static IEnumerable<MethodDefinition> Methods(ModuleDefinition module, string typ, string metoda)
+    {
+        IEnumerable<TypeDefinition> All(TypeDefinition t) => new[] { t }.Concat(t.NestedTypes.SelectMany(All));
+        return module.Types.Where(t => t.Name == typ).SelectMany(All).SelectMany(t => t.Methods
+            .Where(m => m.HasBody && (metoda == "*" || m.Name == metoda || t.Name.StartsWith("<" + metoda + ">"))));
     }
 
     static JsonNode? Step(JsonNode? node, JsonNode step) =>
