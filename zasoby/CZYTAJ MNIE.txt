@@ -1,0 +1,21 @@
+﻿SPOLSZCZENIE - WEREWOLF: THE APOCALYPSE - HEART OF THE FOREST (WERSJA TESTOWA)
+==========================================================================
+
+INSTALACJA
+1. Rozpakuj CAŁE archiwum ZIP.
+2. Uruchom "Zainstaluj spolszczenie.exe" i poczekaj na napis GOTOWE.
+3. Uruchom grę - teksty są po polsku (gra nie ma wyboru języka).
+
+Instalator sam znajdzie grę. Jeśli nie znajdzie, przeciągnij do jego okna plik
+"Heart of the Forest.exe".
+
+Windows pokazuje "System Windows ochronił ten komputer"?
+Kliknij "Więcej informacji", potem "Uruchom mimo to".
+
+ODINSTALOWANIE: "Odinstaluj spolszczenie.bat".
+Po aktualizacji gry lub weryfikacji plików w Steamie uruchom instalator ponownie.
+
+To wersja testowa. Błędy zgłaszaj z plikiem "instalator-log.txt":
+https://github.com/spolszczenia-gier/werewolf-heart-of-the-forest/issues
+
+Nieoficjalne tłumaczenie fanowskie. Wymaga legalnej kopii gry.
