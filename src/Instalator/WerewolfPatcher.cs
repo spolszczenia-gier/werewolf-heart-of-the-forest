@@ -53,7 +53,8 @@ static class WerewolfPatcher
         var ui = latka["ui"]!.AsArray();
         var dll = latka["dll"]?.AsObject();
         var fonty = latka["czcionki"]?.AsObject();
-        var steps = 2 + (dll == null ? 0 : 1) + (fonty == null ? 0 : 1);
+        var paczki = latka["paczki"]?.AsArray();
+        var steps = 2 + (dll == null ? 0 : 1) + (fonty == null ? 0 : 1) + (paczki == null ? 0 : 1);
         var step = 0;
 
         // Kod najpierw: sprawdza tylko jeden plik, a niezgodna wersja gry wychodzi zanim cokolwiek sie zmieni.
@@ -69,6 +70,13 @@ static class WerewolfPatcher
             Console.WriteLine($"[{++step}/{steps}] Polskie litery w krojach ozdobnych: {fonty["kroje"]!.AsArray().Count}...");
             var rf = PatchFonts(data, managed, fonty);
             if (rf != 0) return rf;
+        }
+
+        if (paczki != null)
+        {
+            Console.WriteLine($"[{++step}/{steps}] Tytuly rozdzialow: {paczki.Count} paczek scen...");
+            var rb = PatchBundles(data, managed, paczki);
+            if (rb != 0) return rb;
         }
 
         Console.WriteLine($"[{++step}/{steps}] Dialogi (Ink): {ink.Count} kwestii...");
@@ -320,6 +328,94 @@ static class WerewolfPatcher
         }
         finally { manager.UnloadAll(true); }
         return 0;
+    }
+
+    // Paczki scen (AssetBundle, LZMA): podmiana napisow w MonoBehaviour, zapis jako LZ4.
+    static int PatchBundles(string data, string managed, JsonArray paczki)
+    {
+        foreach (var p in paczki)
+        {
+            var rel = p!["plik"]!.GetValue<string>();
+            var path = Path.Combine(data, rel.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(path)) return Mismatch($"brak pliku {rel}");
+            var manager = CreateManager(managed);
+            var tmpRaw = path + ".raw.tmp";
+            var tmp = path + ".tmp";
+            try
+            {
+                var bun = manager.LoadBundleFile(path, true);
+                AssetsFileInstance? inst = null;
+                var changes = p["zmiany"]!.AsArray();
+                var firstId = changes[0]!["path_id"]!.GetValue<long>();
+                for (int i = 0; i < bun.file.BlockAndDirInfo.DirectoryInfos.Length; i++)
+                {
+                    if (!bun.file.IsAssetsFile(i)) continue;
+                    var cand = manager.LoadAssetsFileFromBundle(bun, i, false);
+                    if (cand.file.GetAssetInfo(firstId) != null) { inst = cand; break; }
+                }
+                if (inst == null) return Mismatch($"{rel}: brak obiektu {firstId}");
+
+                var fields = new Dictionary<long, AssetTypeValueField>();
+                foreach (var z in changes)
+                {
+                    var id = z!["path_id"]!.GetValue<long>();
+                    if (!fields.TryGetValue(id, out var bf))
+                    {
+                        var info = inst.file.GetAssetInfo(id);
+                        if (info == null) return Mismatch($"{rel}: brak obiektu {id}");
+                        fields[id] = bf = manager.GetBaseField(inst, info);
+                    }
+                    var f = FieldByPath(bf, z["pole"]!.GetValue<string>());
+                    if (f == null || f.IsDummy) return Mismatch($"{rel}/{id}: brak pola {z["pole"]}");
+                    if (Sha1(f.AsString) != z["sha1"]!.GetValue<string>()) return Mismatch($"{rel}/{id}: inny tekst w polu {z["pole"]}");
+                    f.AsString = z["tekst"]!.GetValue<string>();
+                }
+
+                var replacers = fields.Select(kv => (AssetsReplacer)new AssetsReplacerFromMemory(inst.file, inst.file.GetAssetInfo(kv.Key), kv.Value)).ToList();
+                using (var w = new AssetsFileWriter(tmpRaw))
+                    bun.file.Write(w, new List<BundleReplacer> { new BundleReplacerFromAssets(inst.name, null, inst.file, replacers) });
+                manager.UnloadAll(true);
+                var raw = new AssetBundleFile();
+                using (var r = new AssetsFileReader(File.OpenRead(tmpRaw)))
+                {
+                    raw.Read(r);
+                    using var w = new AssetsFileWriter(tmp);
+                    raw.Pack(raw.Reader, w, AssetBundleCompressionType.LZ4);
+                    raw.Close();
+                }
+                if (!File.Exists(path + ".bak")) File.Copy(path, path + ".bak");
+                File.Move(tmp, path, true);
+                Console.WriteLine($"  {Path.GetFileName(path)}: {changes.Count} napisow");
+            }
+            finally
+            {
+                manager.UnloadAll(true);
+                if (File.Exists(tmpRaw)) File.Delete(tmpRaw);
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+        }
+        return 0;
+    }
+
+    // "variants[0].chapterTitle.chapterName" -> pole
+    static AssetTypeValueField? FieldByPath(AssetTypeValueField bf, string path)
+    {
+        var f = bf;
+        foreach (var part in path.Split('.'))
+        {
+            var name = part; int idx = -1;
+            var br = part.IndexOf('[');
+            if (br >= 0) { name = part[..br]; idx = int.Parse(part[(br + 1)..^1]); }
+            f = f[name];
+            if (f.IsDummy) return null;
+            if (idx >= 0)
+            {
+                var arr = f["Array"];
+                if (arr.IsDummy || idx >= arr.Children.Count) return null;
+                f = arr.Children[idx];
+            }
+        }
+        return f;
     }
 
     // Tablica bajtow: albo pole TypelessData (ByteArray), albo vector<char> z elementami-polami.

@@ -7,7 +7,8 @@
   („+2 godz.”), przyciski karty postaci i dziennika, wybór zapisu, opcje jakości i czcionki, przycisk nowej opowieści.
 - Polskie litery w ozdobnych krojach menu, paska i nagłówków: instalator składa ą ć ę ń ś ź ż z liter i akcentów
   obecnych w czcionce i powiększa jej atlas. Paczka nie zawiera plików czcionek.
-- Pory dnia na pasku po polsku, węższy napis „Zdrowie”, „Koniec” zamiast „Wyjdź” w menu.
+- Tytuły rozdziałów (ekran „Rozpocznij rozdział”) i poziom Szału na marginesie po polsku.
+- Pory dnia na pasku po polsku, węższy napis „Zdrowie”.
 
 ## 0.9.1-beta
 

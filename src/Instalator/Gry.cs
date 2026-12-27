@@ -18,6 +18,13 @@ static class Gry
             @"Heart of the Forest_Data\sharedassets2.assets",
             @"Heart of the Forest_Data\Managed\Assembly-CSharp.dll",
             @"Heart of the Forest_Data\sharedassets0.assets",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_0-prologue.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_1-day1.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_2-day2.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_3-night2.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_4-day3.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_5-day4.hd",
+            @"Heart of the Forest_Data\StreamingAssets\Bundles\scenes_wod01_6-day5.hd",
         },
         Array.Empty<string>())
     {
