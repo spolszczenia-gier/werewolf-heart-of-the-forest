@@ -1,5 +1,10 @@
 # Historia zmian
 
+## 0.9.3-beta
+
+- Przegląd idiomów w całym tekście; poprawiona jedna kwestia w rozmowie z Olgą.
+- Instalator bez zmian względem 0.9.2-beta.
+
 ## 0.9.2-beta
 
 - Poprawki po pierwszym teście w grze.
