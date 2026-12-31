@@ -290,7 +290,15 @@ static class WerewolfPatcher
                 var bytes = ReadBytes(fontData);
                 if (Convert.ToHexString(SHA1.HashData(bytes)).ToLowerInvariant() != k["sha1"]!.GetValue<string>())
                     return Mismatch($"{nazwa}: inny plik kroju");
-                var nowy = TtfPolish.Dodaj(bytes, out var dodane);
+                byte[]? nowy;
+                string dodane;
+                if (k["roznica"] is JsonArray roznica)
+                {
+                    nowy = ZlozRoznice(bytes, roznica);
+                    dodane = "ąćęńśźżĄĆĘŃŚŹŻ";
+                    if (Convert.ToHexString(SHA1.HashData(nowy)).ToLowerInvariant() != k["sha1_nowy"]!.GetValue<string>()) nowy = null;
+                }
+                else nowy = TtfPolish.Dodaj(bytes, out dodane);
                 if (nowy == null) return Mismatch($"{nazwa}: nie udalo sie zlozyc liter");
                 WriteBytes(fontData, nowy);
 
@@ -328,6 +336,18 @@ static class WerewolfPatcher
         }
         finally { manager.UnloadAll(true); }
         return 0;
+    }
+
+    // Kroj CFF: [od, ile] kopiuje z oryginalu, tekst (base64) wstawia. Nowe litery to odwolania, bez ksztaltow.
+    static byte[] ZlozRoznice(byte[] stare, JsonArray roznica)
+    {
+        var nowe = new MemoryStream();
+        foreach (var x in roznica)
+        {
+            if (x is JsonArray kopiuj) nowe.Write(stare, kopiuj[0]!.GetValue<int>(), kopiuj[1]!.GetValue<int>());
+            else nowe.Write(Convert.FromBase64String(x!.GetValue<string>()));
+        }
+        return nowe.ToArray();
     }
 
     // Paczki scen (AssetBundle, LZMA): podmiana napisow w MonoBehaviour, zapis jako LZ4.
