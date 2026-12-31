@@ -39,7 +39,7 @@ def main():
             arc = p.relative_to(dist).as_posix()
             zf.writestr(arc + "/", "") if p.is_dir() else zf.write(p, arc)
     h = hashlib.sha256(z.read_bytes()).hexdigest()
-    (dist / "SHA256SUMS.txt").write_text(f"{h}  {z.name}\n", encoding="utf-8")
+    (dist / "SHA256SUMS.txt").write_text(f"{h}  {z.name}\n", encoding="utf-8", newline="\n")
     shutil.rmtree(exe_dir, ignore_errors=True)
     print(z.name, f"{z.stat().st_size/1048576:.1f} MB", h)
 

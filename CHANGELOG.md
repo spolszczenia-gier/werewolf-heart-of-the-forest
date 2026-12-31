@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.9.4-beta
+
+- Redakcja polskiej frazeologii w całej grze: około 270 kwestii brzmi naturalniej, bez kalk z angielskiego.
+- Te same zdania powtarzane w różnych scenach mają jedno tłumaczenie.
+- Instalator bez zmian.
+
 ## 0.9.3-beta
 
 - Przegląd idiomów w całym tekście; poprawiona jedna kwestia w rozmowie z Olgą.
