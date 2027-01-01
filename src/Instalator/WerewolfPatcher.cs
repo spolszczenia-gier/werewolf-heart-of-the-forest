@@ -74,7 +74,7 @@ static class WerewolfPatcher
 
         if (paczki != null)
         {
-            Console.WriteLine($"[{++step}/{steps}] Tytuly rozdzialow: {paczki.Count} paczek scen...");
+            Console.WriteLine($"[{++step}/{steps}] Tytuly rozdzialow i mapy: {paczki.Count} paczek scen...");
             var rb = PatchBundles(data, managed, paczki);
             if (rb != 0) return rb;
         }
